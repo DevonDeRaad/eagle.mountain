@@ -37,18 +37,18 @@ ggplot(long.sample.cov, aes(x = mapper, y = perc.mapping, color = seq.approach, 
   theme_classic()
 
 ggplot(long.sample.cov, aes(x = ref.plus.mapper, y = perc.mapping, color = sample.type, shape = seq.approach)) +
-  geom_beeswarm(size = 2.5, method = "center") +
+  geom_beeswarm(size = 2.5, method = "center", cex = 1.5) +
   ylim(c(70,100)) +
-  scale_color_manual(values = c("frozen tissue" = "black", "toepad" = "grey70")) +
+  scale_color_manual(values = c("frozen tissue" = "#000000BF", "toepad" = "#B3B3B3BF")) +
   labs(x = "Reference genome + mapping approach", y = "Percentage of reads mapping",
        color = "Sample type", shape = "Sequencing approach") +
   theme_bw() +
   theme(axis.text.x = element_text(angle = 45, hjust = 1)) 
 
 ggplot(long.sample.cov, aes(x = ref.plus.mapper, y = DOC, color = sample.type, shape = seq.approach)) +
-  geom_beeswarm(size = 2.5, method = "center") +
+  geom_beeswarm(size = 2.5, method = "center", cex = 1.5) +
   ylim(c(0,30)) +
-  scale_color_manual(values = c("frozen tissue" = "black", "toepad" = "grey70")) +
+  scale_color_manual(values = c("frozen tissue" = "#000000BF", "toepad" = "#B3B3B3BF")) +
   labs(x = "Reference genome + mapping approach", y = "Depth of coverage",
        color = "Sample type", shape = "Sequencing approach") +
   theme_bw() +
@@ -67,7 +67,7 @@ p1<-long.sample.cov[long.sample.cov$seq.approach == "50bp PE" & long.sample.cov$
 p1.plot<-ggplot(p1, aes(x = mapper, y = perc.mapping)) +
   geom_boxplot()+
   labs(x = "Read-mapper", y = "Percentage of 50 bp PE reads mapping") +
-  ggtitle("CASJ reference genome") +
+  ggtitle("California Scrub-Jay reference genome") +
   theme_bw() +
   annotate("label", x = 1.5, y = 85, label = "p < 0.0001")# Add p-val
 #t test
@@ -81,7 +81,7 @@ p2<-long.sample.cov[long.sample.cov$seq.approach == "50bp PE" & long.sample.cov$
 p2.plot<-ggplot(p2, aes(x = mapper, y = perc.mapping)) +
   geom_boxplot()+
   labs(x = "Read-mapper", y = "Percentage of 50 bp PE reads mapping") +
-  ggtitle("FLSJ reference genome") +
+  ggtitle("Florida Scrub-jay reference genome") +
   theme_bw() +
   annotate("label", x = 1.5, y = 85, label = "p < 0.0001")# Add p-val
 #t test
