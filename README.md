@@ -1,6 +1,6 @@
 # Museum genomics reveals that the subspecies *Aphelocoma californica cana* is a hybrid swarm, not an evolutionarily distinct lineage
 
-corresponding author: devonderaad@gmail.com
+Please direct any questions about this code or the corresponding manuscript to: devonderaad@gmail.com
 
 ### Molecular sample processing
 Details can be found here: https://github.com/DevonDeRaad/eagle.mountain/tree/main/DNA.handling.protocols
