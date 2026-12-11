@@ -46,10 +46,10 @@ Custom R script for calculating and visualizing the number of private and diagno
 
 ## Figure 4
 
-### Assessing fROH between ancestry states
+### Assessing fROH between ancestry states (Fig. 4B)
 All code and resulting visualizations can be viewed here: https://devonderaad.github.io/eagle.mountain/fROH.between.ancestry.states.html
 
-### Assessing diagnostic alleles between ancestry states
-All code and resulting visualizations can be viewed here: https://devonderaad.github.io/eagle.mountain/diagnostic.alleles.ancestry.html
+### Assessing the timing of inbreeding versus introgression and visualizing the masking of ROH by introgressed ancestry segments (Fig. 4A/C/D)
+All code and resulting visualizations can be viewed here: https://devonderaad.github.io/eagle.mountain/vis.ROH.vs.Anc.html
 
 
