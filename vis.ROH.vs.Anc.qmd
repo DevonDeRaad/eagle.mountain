@@ -1,0 +1,683 @@
+---
+title: "visualize ROH vs hybrid ancestry"
+format:
+  html:
+    code-fold: show
+    code-tools: true
+toc: true
+toc-title: Document Contents
+number-sections: true
+embed-resources: true
+---
+
+
+### Read in the processed ROH output and visualize
+```{r}
+#I ran: scp -r 'dderaad@dtn.hoffman2.idre.ucla.edu:/u/home/d/dderaad/project-aguillon/eagle.mountain.scrubjays/main.text/roh/*.processed.roh.txt' /Users/devonderaad/Desktop/2026.eagle.mountain/roh.output
+#to read in the files to my local machine
+
+#Get a list of all the output files (.posterior file extension)
+posterior.files<-Sys.glob("~/Desktop/2026.eagle.mountain/roh.output/*.processed.roh.txt")
+
+#make an empty dataframe that can be filled with ancestry info:
+fROH<-data.frame(sample=character(),fROH=numeric())
+
+#make an empty list to hold all the filtered ROH data frame's
+roh.df<-list()
+
+#using a for loop, plot ancestry across Chr 1, do ancestry painting across all chroms...
+#and calculate ancestry proportion across the genome, for each sample
+for (i in 1:length(posterior.files)){
+  
+  ### Read in ancestry from the given sample
+  x <- read.table(posterior.files[i], header=FALSE)
+  colnames(x)<-c("RG","Sample","Chromosome","Start","End","Length","Number.of.markers","Quality")
+  #compute marker density for each ROH
+  x$marker.density<-x$Number.of.markers/x$Length
+
+  #exclude any runs present on the Z, W, or mtDNA scaffolds:
+  x<-x[x$Chromosome != "NC_138418.1" & x$Chromosome != "NC_138417.1" & x$Chromosome != "NC_051467.1",]
+  
+  #sum the total length of all called ROH
+  sum(x$Length)
+  
+  #exclude ROH unless they are quality > 90
+  x<-x[x$Quality > 90,]
+  #exclude ROH unless they have a marker density > 0.001
+  x<-x[x$marker.density > 0.001,]
+
+  #sum the total length of all accepted ROH
+  sum(x$Length)
+  
+  #divide that by the length of the reference genome minus the three scaffolds above
+  #refgenome length - W - Z - mtDNA
+  1330898477 - 20979278	- 72301355 - 16907
+  
+  #fROH calculation
+  print(gsub(".processed.roh.txt","",gsub("/Users/devonderaad/Desktop/2026.eagle.mountain/roh.output/","",posterior.files[i])))
+  print(sum(x$Length)/1237600937)
+  
+  #store info in data frame
+  fROH[i,1]<-gsub(".processed.roh.txt","",gsub("/Users/devonderaad/Desktop/2026.eagle.mountain/roh.output/","",posterior.files[i]))
+  fROH[i,2]<-sum(x$Length)/1237600937
+  
+  #store entire data frame
+  roh.df[[i]]<-x
+}
+```
+
+### Read in ancestry
+```{r}
+library(dplyr)
+library(ggplot2)
+#Get a list of all the output files (.posterior file extension)
+posterior.files<-Sys.glob("~/Desktop/2026.eagle.mountain/ancestryHMM/*.posterior")
+
+#make an empty dataframe that can be filled with ancestry info:
+ancestry<-data.frame(sample=character(),homo.major=numeric(),prop.het=numeric(),homo.minor=numeric())
+
+#make a list to hold each chunk dataframe
+chunk.frames<-list()
+
+#using a for loop, plot ancestry across Chr 1, do ancestry painting across all chroms...
+#and calculate ancestry proportion across the genome, for each sample
+for (i in 1:length(posterior.files)){
+  
+  ### Read in ancestry from the given sample
+  df <- read.table(posterior.files[i], header=TRUE)
+  
+  #if woodhouseii is the major parent (original founder in the ancestryHMM code you ran), swap every 0 and 2 ancestry, to keep things consistent across samples
+  #for my analyses this was true in samples 7-10
+  if(i > 6 ){
+    wood.anc<-df$X2.0
+    cali.anc<-df$X0.2
+    df$X2.0<-cali.anc
+    df$X0.2<-wood.anc
+  }
+
+  # Assign most likely ancestry state per site
+  # 0 = homozygous founding pop, 2 = heterozygous, 3 = homozygous introgressed parent
+  #df$ancestry <- apply(df[,3:5], 1, which.max)
+  #add in a logical test to exclude sites where no single ancestry class is above 95% probability
+  df <- df[df[,3] > 0.95 | df[,4] > 0.95 | df[,5] > 0.95,]
+  df$ancestry <- apply(X = df[,3:5], MARGIN = 1, FUN = which.max)-1
+  
+  #plot ancestry on the first chromosome
+  print(ggplot(df[df$chrom=="NC_091013.1",], aes(x = position/1000000)) +
+    geom_line(aes(y = ancestry), linewidth = .5) +
+    labs(x = "Position on Chrom1 (Mbp)", y = "number of alleles derived from A. woodhouseii") +
+    ylim(c(0,2)) +
+    ggtitle(gsub("/Users/devonderaad/Desktop/2026.eagle.mountain/ancestryHMM/","",posterior.files[i])) +
+    theme_bw()+
+    theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank(), panel.border = element_rect(colour = "black", fill = NA, linewidth = 1))
+   )
+  
+  #add in the end coordinate for each chunk
+  paint <- df %>%
+    arrange(chrom, position) %>%
+    group_by(chrom) %>%
+    mutate(end = lead(position)) %>%
+    filter(!is.na(end))
+  
+  #calculate proportion of the genome called in each ancestry category
+  #total base-pairs of called ancestry:
+  dist<-c()
+  for (j in 1:nrow(paint)){
+    dist[j]<-paint$end[j]-paint$position[j]
+  }
+  #add info to df
+  paint$dist<-dist
+  #print total length of ancestry chunks called
+  sum(paint$dist)
+  
+  #record ancestry info for this sample:
+  #add sample name:
+  ancestry[i,1]<-gsub(".posterior","",gsub("/Users/devonderaad/Desktop/2026.eagle.mountain/ancestryHMM/","",posterior.files[i]))
+  #calculate proportion homozygous major ancestry
+  ancestry[i,2]<-sum(paint$dist[paint$ancestry==0])/sum(paint$dist) 
+  #calculate proportion het ancestry
+  ancestry[i,3]<-sum(paint$dist[paint$ancestry==1])/sum(paint$dist) 
+  #calculate proportion homozygous minor parent ancestry
+  ancestry[i,4]<-sum(paint$dist[paint$ancestry == 2])/sum(paint$dist)
+
+### calculate ancestry chunk sizes:
+#add chunk column
+paint$chunk <- with(paint,ave(ancestry, chrom, FUN=function(x) cumsum(c(1, diff(x)!=0))))
+
+#merge chunks while respecting chromosome boundaries
+chunks <- do.call(rbind, lapply(split(paint, interaction(paint$chrom, paint$chunk, drop=TRUE)), function(x)
+  data.frame(chrom=x$chrom[1], ancestry=x$ancestry[1], start=min(x$position), end=max(x$end), n_windows=nrow(x)))
+  )
+
+#store the dataframe
+chunk.frames[[i]]<-chunks
+}
+
+```
+
+
+### Plot ROH across chromosome 2
+```{r}
+#isolate hybs
+samp.93535<-roh.df[[14]]
+samp.94204<-roh.df[[15]]
+samp.94205<-roh.df[[16]]
+
+#add sample order to df's
+samp.93535$y<-1
+samp.94204$y<-2
+samp.94205$y<-3
+
+#combine df's
+plotframe<-rbind(samp.93535[samp.93535$Chromosome == "NC_091015.1",],
+                 samp.94204[samp.94204$Chromosome == "NC_091015.1",],
+                 samp.94205[samp.94205$Chromosome == "NC_091015.1",])
+
+#add labels and vertical positions
+samples <- c("94205","94204","93535")
+
+# Plot
+ggplot() +
+  #light gray horizontal guides
+  geom_hline(yintercept = 1:3,color = "grey90",linewidth = 1) +
+  #horizontal interval bars
+  geom_rect(data = plotframe,
+            aes(xmin = Start, xmax = End, ymin = y - 0.35, ymax = y + 0.35),
+            fill = "#4682B4", color = NA) +
+  #axis configuration
+  scale_y_continuous(breaks = c(3, 2, 1), labels = samples,
+                     limits = c(0.5, 3.5),expand = c(0, 0)) +
+  scale_x_continuous(limits = c(1, 168974212), expand = c(0, 0)) +
+  labs(x = NULL, y = NULL) +
+  theme_classic()
+```
+
+### Plot ancestry across chromosome 2
+```{r}
+#isolate hybs
+anc.93535<-chunk.frames[[4]]
+anc.94204<-chunk.frames[[5]]
+anc.94205<-chunk.frames[[6]]
+
+#add sample order to df
+anc.93535$y<-1
+anc.94204$y<-2
+anc.94205$y<-3
+
+#add sample names to df
+anc.93535$Sample<-"93535"
+anc.94204$Sample<-"94204"
+anc.94205$Sample<-"94205"
+
+#combine df's
+plotframe2<-rbind(anc.93535[anc.93535$chrom == "NC_091015.1",],
+                 anc.94204[anc.94204$chrom == "NC_091015.1",],
+                 anc.94205[anc.94205$chrom == "NC_091015.1",])
+
+#make ancestry a character vector so that it can be plotted on a discrete palette
+plotframe2$ancestry<-as.character(plotframe2$ancestry)
+
+#plot
+ggplot() +
+  #light gray horizontal guides
+  geom_hline(yintercept = 1:3,color = "grey90",linewidth = 1) +
+  #horizontal interval bars
+  geom_rect(data = plotframe2,
+            aes(fill = ancestry, xmin = start, xmax = end, ymin = y - 0.35, ymax = y + 0.35),
+            color = NA) +
+  scale_fill_manual(values = c("red","purple","blue")) +
+  #axis configuration
+  scale_y_continuous(breaks = c(3, 2, 1), labels = samples,
+                     limits = c(0.5, 3.5),expand = c(0, 0)) +
+  scale_x_continuous(limits = c(1, 168974212), expand = c(0, 0)) +
+  labs(x = NULL, y = NULL) +
+  theme_classic() +
+  theme(legend.position = "none")
+```
+
+### Combine plots
+```{r}
+# Create separate y positions for the two tracks
+plotframe_track1 <- plotframe %>%
+  mutate(y_track = y + 0.2)
+
+plotframe_track2 <- plotframe2 %>%
+  mutate(y_track = y - 0.2)
+
+# Plot
+plot_combined <- ggplot() +
+  #horizontal guides
+  geom_hline(yintercept = c(1.2,2.2,3.2), color = "grey90", linewidth = 0.6) +
+  #track 1: genomic intervals
+  geom_rect(data = plotframe_track1,
+            aes(xmin = Start, xmax = End, ymin = y_track - 0.15, ymax = y_track + 0.15),
+                fill = "black", color = NA) +
+  #track 2: ancestry intervals
+  geom_rect(data = plotframe_track2,
+            aes(xmin = start, xmax = end, ymin = y_track - 0.15,
+                ymax = y_track + 0.15, fill = ancestry), color = NA) +
+  #ancestry colors
+  scale_fill_manual(values = c("red","purple","blue"), name = "Ancestry") +
+  #two tracks per sample
+  scale_y_continuous(breaks = 1:3, labels = samples[3:1],
+                     limits = c(0.5, 3.5), expand = c(0, 0)) +
+  #shared genomic coordinate axis
+  scale_x_continuous(limits = c(1, 168974212), expand = c(0, 0),
+    labels = scales::label_number(scale = 1e-6, suffix = " Mb")) +
+  labs(x = "Genomic position", y = NULL) +
+  theme_classic() +
+  theme(legend.position = "bottom", axis.ticks.y = element_blank(),
+    axis.line.y = element_blank())
+
+#view
+plot_combined
+
+#save
+#ggsave("~/Desktop/2026.eagle.mountain/ROH.anc.chr2.pdf", plot_combined, width = 6.5, height = 3, units = "in")
+```
+
+### replot zoomed on interesting chunk
+```{r}
+# Plot
+plot_combined <- ggplot() +
+  #horizontal guides
+  geom_hline(yintercept = c(1.2,2.2,3.2), color = "grey90", linewidth = 0.6) +
+  #track 1: genomic intervals
+  geom_rect(data = plotframe_track1,
+            aes(xmin = Start, xmax = End, ymin = y_track - 0.15, ymax = y_track + 0.15),
+                fill = "black", color = NA) +
+  #track 2: ancestry intervals
+  geom_rect(data = plotframe_track2,
+            aes(xmin = start, xmax = end, ymin = y_track - 0.15,
+                ymax = y_track + 0.15, fill = ancestry), color = NA) +
+  #ancestry colors
+  scale_fill_manual(values = c("red","purple","blue"), name = "Ancestry") +
+  #two tracks per sample
+  scale_y_continuous(breaks = 1:3, labels = samples[3:1],
+                     limits = c(0.5, 3.5), expand = c(0, 0)) +
+  #shared genomic coordinate axis
+  scale_x_continuous(limits = c(110000000, 145000000), breaks = seq(0, 170e6, by = 1e6),
+                     expand = c(0, 0),
+                     labels = scales::label_number(scale = 1e-6, suffix = " Mb")) +
+  labs(x = "Genomic position", y = NULL) +
+  theme_classic() +
+  theme(legend.position = "bottom", axis.ticks.y = element_blank(),
+    axis.line.y = element_blank())
+
+#vis
+plot_combined
+
+#save
+#ggsave("~/Desktop/2026.eagle.mountain/ROH.anc.zoomed.chr2.pdf", plot_combined, width = 9.5, height = 3, units = "in")
+
+```
+
+
+### read in pixy data and plot
+```{r}
+#Get a list of all the output files (.posterior file extension)
+pixy_files<-Sys.glob("~/Desktop/2026.eagle.mountain/pixy/*_pi.txt")
+
+#open a dataframe to hold all data together
+complete.df<-c()
+
+#in a loop, read in each dataframe, rename according to that sample, and combine
+for (i in 1:length(pixy_files)){
+  #read in dataframe
+  df<-read.table(pixy_files[i], header = T)
+  df$pop<-gsub("_pi.txt","",gsub("/Users/devonderaad/Desktop/2026.eagle.mountain/pixy/","",pixy_files[i]))
+  complete.df<-rbind.data.frame(complete.df,df)
+}
+
+#check this worked
+table(complete.df$pop)
+
+#plot chrom-wide
+for (i in 14:16){
+  print(
+# plotting summary statistics along a single chromosome
+complete.df %>%
+  filter(chromosome == "NC_091015.1") %>% 
+  filter(pop == unique(complete.df$pop)[i]) %>%
+  mutate(chr_position = ((window_pos_1 + window_pos_2)/2)/1000000) %>%
+  ggplot(aes(x = chr_position, y = avg_pi*1000))+
+  geom_col(fill="black")+
+  xlab(paste("Position on Chromosome 2 (Mb) -",unique(complete.df$pop)[i]))+
+  ylab("Hets per Kb")+
+  theme_bw()+
+  scale_x_continuous(expand = c(0, 0))+
+  scale_y_continuous(expand = c(0, 0))
+)
+}
+
+#zoom in
+for (i in 14:16){
+  print(
+# plotting summary statistics along a single chromosome
+complete.df %>%
+  filter(chromosome == "NC_091015.1") %>% 
+  filter(pop == unique(complete.df$pop)[i]) %>%
+  mutate(chr_position = ((window_pos_1 + window_pos_2)/2)/1000000) %>%
+  ggplot(aes(x = chr_position, y = avg_pi*1000))+
+  geom_col(fill="black")+
+  xlab(paste("Position on Chromosome 2 (Mb) -",unique(complete.df$pop)[i]))+
+  ylab("Hets per Kb")+
+  theme_classic()+
+  #shared genomic coordinate axis
+  scale_x_continuous(limits = c(115, 135), breaks = seq(0, 170, by = 1),
+                     expand = c(0, 0),
+                     labels = scales::label_number(scale = 1, suffix = "")) +
+  scale_y_continuous(expand = c(0, 0))
+)
+}
+
+#save as object
+sub.93535<-complete.df %>%
+  filter(chromosome == "NC_091015.1") %>% 
+  filter(pop == unique(complete.df$pop)[14]) %>%
+  mutate(chr_position = ((window_pos_1 + window_pos_2)/2)/1000000) %>%
+  ggplot(aes(x = chr_position, y = avg_pi*1000))+
+  geom_col(fill="black")+
+  xlab(paste("Position on Chromosome 2 (Mb) -",unique(complete.df$pop)[14]))+
+  ylab("Hets per Kb")+
+  theme_classic()+
+  #shared genomic coordinate axis
+  scale_x_continuous(limits = c(115, 135), breaks = seq(0, 170, by = 1),
+                     expand = c(0, 0),
+                     labels = scales::label_number(scale = 1, suffix = "")) +
+  scale_y_continuous(expand = c(0, 0))
+
+#vis
+sub.93535
+
+#save to disk
+#ggsave("~/Desktop/2026.eagle.mountain/het.zoomed.chr2.pdf", sub.93535, width = 5, height = 1, units = "in")
+
+```
+
+### Plot ROH across chromosome 1
+```{r}
+#combine df's
+plotframe<-rbind(samp.93535[samp.93535$Chromosome == "NC_091013.1",],
+                 samp.94204[samp.94204$Chromosome == "NC_091013.1",],
+                 samp.94205[samp.94205$Chromosome == "NC_091013.1",])
+
+# Plot
+ggplot() +
+  #light gray horizontal guides
+  geom_hline(yintercept = 1:3,color = "grey90",linewidth = 1) +
+  #horizontal interval bars
+  geom_rect(data = plotframe,
+            aes(xmin = Start, xmax = End, ymin = y - 0.35, ymax = y + 0.35),
+            fill = "#4682B4", color = NA) +
+  #axis configuration
+  scale_y_continuous(breaks = c(3, 2, 1), labels = samples,
+                     limits = c(0.5, 3.5),expand = c(0, 0)) +
+  scale_x_continuous(limits = c(1, 120748055), expand = c(0, 0)) +
+  labs(x = NULL, y = NULL) +
+  theme_classic()
+```
+
+
+### Plot ancestry across chromosome 1
+```{r}
+#combine df's
+plotframe2<-rbind(anc.93535[anc.93535$chrom == "NC_091013.1",],
+                 anc.94204[anc.94204$chrom == "NC_091013.1",],
+                 anc.94205[anc.94205$chrom == "NC_091013.1",])
+
+#make ancestry a character vector so that it can be plotted on a discrete palette
+plotframe2$ancestry<-as.character(plotframe2$ancestry)
+
+#plot
+ggplot() +
+  #light gray horizontal guides
+  geom_hline(yintercept = 1:3,color = "grey90",linewidth = 1) +
+  #horizontal interval bars
+  geom_rect(data = plotframe2,
+            aes(fill = ancestry, xmin = start, xmax = end, ymin = y - 0.35, ymax = y + 0.35),
+            color = NA) +
+  scale_fill_manual(values = c("red","purple","blue")) +
+  #axis configuration
+  scale_y_continuous(breaks = c(3, 2, 1), labels = samples,
+                     limits = c(0.5, 3.5),expand = c(0, 0)) +
+  scale_x_continuous(limits = c(1, 120748055), expand = c(0, 0)) +
+  labs(x = NULL, y = NULL) +
+  theme_classic() +
+  theme(legend.position = "none")
+```
+
+### Combine plots
+```{r}
+# Create separate y positions for the two tracks
+plotframe_track1 <- plotframe %>%
+  mutate(y_track = y + 0.2)
+
+plotframe_track2 <- plotframe2 %>%
+  mutate(y_track = y - 0.2)
+
+# Plot
+plot_combined <- ggplot() +
+  #horizontal guides
+  geom_hline(yintercept = c(1.2,2.2,3.2), color = "grey90", linewidth = 0.6) +
+  #track 1: genomic intervals
+  geom_rect(data = plotframe_track1,
+            aes(xmin = Start, xmax = End, ymin = y_track - 0.15, ymax = y_track + 0.15),
+                fill = "black", color = NA) +
+  #track 2: ancestry intervals
+  geom_rect(data = plotframe_track2,
+            aes(xmin = start, xmax = end, ymin = y_track - 0.15,
+                ymax = y_track + 0.15, fill = ancestry), color = NA) +
+  #ancestry colors
+  scale_fill_manual(values = c("red","purple","blue"), name = "Ancestry") +
+  #two tracks per sample
+  scale_y_continuous(breaks = 1:3, labels = samples[3:1],
+                     limits = c(0.5, 3.5), expand = c(0, 0)) +
+  #shared genomic coordinate axis
+  scale_x_continuous(limits = c(1, 120748055), expand = c(0, 0),
+    labels = scales::label_number(scale = 1e-6, suffix = " Mb")) +
+  labs(x = "Genomic position", y = NULL) +
+  theme_classic() +
+  theme(legend.position = "bottom", axis.ticks.y = element_blank(),
+    axis.line.y = element_blank())
+
+plot_combined
+```
+
+### plot pixy
+```{r}
+#plot chrom-wide
+for (i in 14:16){
+  print(
+# plotting summary statistics along a single chromosome
+complete.df %>%
+  filter(chromosome == "NC_091013.1") %>% 
+  filter(pop == unique(complete.df$pop)[i]) %>%
+  mutate(chr_position = ((window_pos_1 + window_pos_2)/2)/1000000) %>%
+  ggplot(aes(x = chr_position, y = avg_pi*1000))+
+  geom_col(fill="black")+
+  xlab(paste("Position on Chromosome 1 (Mb) -",unique(complete.df$pop)[i]))+
+  ylab("Hets per Kb")+
+  theme_bw()+
+  scale_x_continuous(expand = c(0, 0))+
+  scale_y_continuous(expand = c(0, 0))
+)
+}
+
+#zoom in
+for (i in 14:16){
+  print(
+# plotting summary statistics along a single chromosome
+complete.df %>%
+  filter(chromosome == "NC_091013.1") %>% 
+  filter(pop == unique(complete.df$pop)[i]) %>%
+  mutate(chr_position = ((window_pos_1 + window_pos_2)/2)/1000000) %>%
+  ggplot(aes(x = chr_position, y = avg_pi*1000))+
+  geom_col(fill="black")+
+  xlab(paste("Position on Chromosome 2 (Mb) -",unique(complete.df$pop)[i]))+
+  ylab("Hets per Kb")+
+  theme_bw()+
+  #shared genomic coordinate axis
+  scale_x_continuous(limits = c(70, 90), breaks = seq(0, 170, by = 1),
+                     expand = c(0, 0),
+                     labels = scales::label_number(scale = 1, suffix = "")) +
+  scale_y_continuous(expand = c(0, 0))
+)
+}
+```
+
+### Compare the age of introgression to the age of ROH
+```{r}
+#read in info
+chunks<-read.csv("~/Desktop/2026.eagle.mountain/eagle.mountain/ancestryHMM/Aph_californica_93535chunks.csv")
+#remove tiny chunks < 5 bp
+print(table(chunks$dist > 5))
+chunks<-chunks[chunks$dist > 5,]
+#isolate het ancestry
+hetchunks<-chunks[chunks$ancestry == 1,]
+#duplicate chunks that are homozygous for introgressed ancestry
+homochunks<-chunks[chunks$ancestry == 2,]
+chunkplot<-rbind(hetchunks,homochunks,homochunks)
+#test plot
+hist(log10(chunkplot$ages), breaks = 20)
+
+#compute the age of each ROH in the genome
+samp.93535$age<-(50/(3.57*samp.93535$Length))*1000000
+#plot
+hist(log10(samp.93535$age), breaks=20)
+
+#plot overlaid
+#plot introgression in blue
+hist(log10(chunkplot$ages), col = "#3567b1", breaks=20)
+#plot ROH in gray
+hist(log10(samp.93535$age), col = rgb(0.5, 0.5, 0.5, 1), breaks=10, add=TRUE)
+
+#combine the two vectors into a single df for plotting
+comb.plot<-data.frame(type=c(rep("ROH", times=nrow(samp.93535)),
+                             rep("introgress", times=nrow(chunkplot))),
+                      ages=c(samp.93535$age,chunkplot$ages))
+
+#plot as ggplots
+p<-ggplot(comb.plot, aes(x = ages, fill=type)) +
+  geom_histogram(position = "identity", alpha = 1, binwidth = .2, color = "black") + 
+  scale_fill_manual(values=c("#3567b1","grey")) +
+  geom_vline(xintercept = c(mean(samp.93535$age),mean(chunkplot$ages)),
+             linetype="dashed", lwd = 0.8) +
+  scale_x_log10() +
+  theme_classic()
+
+#view
+p
+
+#t-test for difference in means
+t.test(chunkplot$ages,samp.93535$age)
+
+#save plots
+#ggsave("~/Desktop/2026.eagle.mountain/froh.anc.93535.pdf", width = 3.35, height = 2, units = "in")
+
+
+
+##### repeat for sample 94205
+
+
+#read in info
+chunks<-read.csv("~/Desktop/2026.eagle.mountain/eagle.mountain/ancestryHMM/Aph_californica_94205chunks.csv")
+#remove tiny chunks < 5 bp
+print(table(chunks$dist > 5))
+chunks<-chunks[chunks$dist > 5,]
+#isolate het ancestry
+hetchunks<-chunks[chunks$ancestry == 1,]
+#duplicate chunks that are homozygous for introgressed ancestry
+homochunks<-chunks[chunks$ancestry == 2,]
+chunkplot<-rbind(hetchunks,homochunks,homochunks)
+#test plot
+hist(log10(chunkplot$ages), breaks = 20)
+
+#compute the age of each ROH in the genome
+samp.94205$age<-(50/(3.57*samp.94205$Length))*1000000
+#plot
+hist(log10(samp.94205$age), breaks=20)
+
+#plot overlaid
+#plot introgression in blue
+hist(log10(chunkplot$ages), col = "#3567b1", breaks=20)
+#plot ROH in gray
+hist(log10(samp.94205$age), col = rgb(0.5, 0.5, 0.5, 1), breaks=10, add=TRUE)
+
+#combine the two vectors into a single df for plotting
+comb.plot<-data.frame(type=c(rep("ROH", times=nrow(samp.94205)),
+                             rep("introgress", times=nrow(chunkplot))),
+                      ages=c(samp.94205$age,chunkplot$ages))
+
+#plot as ggplots
+p<-ggplot(comb.plot, aes(x = ages, fill=type)) +
+  geom_histogram(position = "identity", alpha = 1, binwidth = .2, color = "black") + 
+  scale_fill_manual(values=c("#3567b1","grey")) +
+  geom_vline(xintercept = c(mean(samp.94205$age),mean(chunkplot$ages)),
+             linetype="dashed", lwd = 0.8) +
+  scale_x_log10() +
+  theme_classic()
+
+#view
+p
+
+#t-test for difference in means
+t.test(chunkplot$ages,samp.94205$age)
+
+#save plots
+#ggsave("~/Desktop/2026.eagle.mountain/froh.anc.94205.pdf", width = 3.35, height = 2, units = "in")
+
+
+
+##### repeat for sample 94204
+
+
+#read in info
+chunks<-read.csv("~/Desktop/2026.eagle.mountain/eagle.mountain/ancestryHMM/Aph_californica_94204chunks.csv")
+#remove tiny chunks < 5 bp
+print(table(chunks$dist > 5))
+chunks<-chunks[chunks$dist > 5,]
+#isolate het ancestry
+hetchunks<-chunks[chunks$ancestry == 1,]
+#duplicate chunks that are homozygous for introgressed ancestry
+homochunks<-chunks[chunks$ancestry == 2,]
+chunkplot<-rbind(hetchunks,homochunks,homochunks)
+#test plot
+hist(log10(chunkplot$ages), breaks = 20)
+
+#compute the age of each ROH in the genome
+samp.94204$age<-(50/(3.57*samp.94204$Length))*1000000
+#plot
+hist(log10(samp.94204$age), breaks=20)
+
+#plot overlaid
+#plot introgression in blue
+hist(log10(chunkplot$ages), col = "#3567b1", breaks=20)
+#plot ROH in gray
+hist(log10(samp.94204$age), col = rgb(0.5, 0.5, 0.5, 1), breaks=10, add=TRUE)
+
+#combine the two vectors into a single df for plotting
+comb.plot<-data.frame(type=c(rep("ROH", times=nrow(samp.94204)),
+                             rep("introgress", times=nrow(chunkplot))),
+                      ages=c(samp.94204$age,chunkplot$ages))
+
+#plot as ggplots
+p<-ggplot(comb.plot, aes(x = ages, fill=type)) +
+  geom_histogram(position = "identity", alpha = 1, binwidth = .2, color = "black") + 
+  scale_fill_manual(values=c("#3567b1","grey")) +
+  geom_vline(xintercept = c(mean(samp.94204$age),mean(chunkplot$ages)),
+             linetype="dashed", lwd = 0.8) +
+  scale_x_log10() +
+  theme_classic()
+
+#view
+p
+
+#t-test for difference in means
+t.test(chunkplot$ages,samp.94204$age)
+
+#save plots
+#ggsave("~/Desktop/2026.eagle.mountain/froh.anc.94204.pdf", p, width = 3.35, height = 2, units = "in")
+
+```
+
